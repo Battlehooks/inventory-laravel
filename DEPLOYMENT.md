@@ -1,212 +1,245 @@
-# Deployment Guide
+# Deployment Guide - Railway.app
 
-This Laravel application is configured to automatically deploy to shared hosting via FTP using GitHub Actions.
+This Laravel application is configured to automatically deploy to Railway.app with zero configuration.
 
 ## Prerequisites
 
-1. A shared hosting account with FTP/SFTP access
-2. PHP 8.2 or higher on your hosting server
-3. MySQL database on your hosting server
-4. Composer and Node.js installed on your hosting server (or pre-built assets)
+1. A GitHub account
+2. A Railway.app account (free tier available)
+3. Your repository pushed to GitHub
 
-## GitHub Secrets Setup
+## Quick Start Deployment
 
-Before the deployment workflow can run, you need to configure the following secrets in your GitHub repository:
+### 1. Connect to Railway
 
-### How to Add Secrets:
-1. Go to your GitHub repository
-2. Click on **Settings** → **Secrets and variables** → **Actions**
-3. Click **New repository secret**
-4. Add each of the following secrets:
+1. Go to [railway.app](https://railway.app)
+2. Click **Start a New Project**
+3. Select **Deploy from GitHub repo**
+4. Authorize Railway to access your GitHub account
+5. Select the `inventory-web-tutorial` repository
+6. Railway will automatically detect it's a Laravel application and start deploying
 
-### Required Secrets:
+### 2. Add Database
 
-| Secret Name | Description | Example |
-|-------------|-------------|---------|
-| `FTP_SERVER` | Your FTP server hostname | `ftp.yourdomain.com` or `yourdomain.com` |
-| `FTP_USERNAME` | Your FTP username | `username@yourdomain.com` |
-| `FTP_PASSWORD` | Your FTP password | `your-ftp-password` |
-| `FTP_SERVER_DIR` | Directory path on server (must end with /) | `/public_html/` or `/domains/yourdomain.com/public_html/` |
+1. In your Railway project dashboard, click **+ New**
+2. Select **Database** → **Add PostgreSQL** (or MySQL if preferred)
+3. Railway will automatically create a database and set the `DATABASE_URL` environment variable
 
-## Server Setup
+### 3. Configure Environment Variables
 
-### 1. Database Configuration
+Railway auto-generates some variables, but you need to add Laravel-specific ones:
 
-Create a MySQL database on your hosting control panel (cPanel) and note:
-- Database name
-- Database username
-- Database password
-- Database host (usually `localhost`)
+1. Go to your service → **Variables** tab
+2. Click **+ New Variable** and add:
 
-### 2. Environment File
+| Variable | Value | Notes |
+|----------|-------|-------|
+| `APP_NAME` | `Inventory Web Tutorial` | Your app name |
+| `APP_ENV` | `production` | Environment |
+| `APP_KEY` | Generate using command below | Laravel encryption key |
+| `APP_DEBUG` | `false` | Disable debug in production |
+| `APP_URL` | Your Railway URL | Will be provided after first deploy |
+| `DB_CONNECTION` | `mysql` or `pgsql` | Match your database type |
 
-After the first deployment, you need to manually create a `.env` file on your server:
-
-1. Connect to your server via FTP or File Manager
-2. Navigate to your application root directory
-3. Create a new file named `.env`
-4. Copy the contents from `.env.example` and update with your production values:
-
-```env
-APP_NAME="Inventory Web Tutorial"
-APP_ENV=production
-APP_KEY=base64:YOUR_APP_KEY_HERE
-APP_DEBUG=false
-APP_URL=https://yourdomain.com
-
-DB_CONNECTION=mysql
-DB_HOST=localhost
-DB_PORT=3306
-DB_DATABASE=your_database_name
-DB_USERNAME=your_database_user
-DB_PASSWORD=your_database_password
-
-# ... other settings
-```
-
-### 3. Generate Application Key
-
-Run this command via SSH or use a PHP script to generate your `APP_KEY`:
-
+**To generate APP_KEY:**
 ```bash
-php artisan key:generate
+php artisan key:generate --show
 ```
+Copy the output and paste it as the `APP_KEY` value.
 
-If you don't have SSH access, create a temporary PHP file on your server:
+### 4. Database Configuration (PostgreSQL)
 
-```php
-<?php
-require __DIR__.'/vendor/autoload.php';
-$app = require_once __DIR__.'/bootstrap/app.php';
-$app->make('Illuminate\Contracts\Console\Kernel')->call('key:generate');
-echo "Key generated! Check your .env file.";
-```
+If using Railway's PostgreSQL, the `DATABASE_URL` is automatically set. Laravel will parse it if you add this to your `config/database.php`:
 
-### 4. Run Migrations
+Railway automatically provides these from `DATABASE_URL`:
+- `DB_HOST`
+- `DB_PORT`
+- `DB_DATABASE`
+- `DB_USERNAME`
+- `DB_PASSWORD`
 
-Via SSH:
-```bash
-php artisan migrate --force
-php artisan db:seed --force
-```
+### 5. Deploy
 
-Or create a temporary migration script if no SSH access is available.
+Railway automatically deploys when you:
+- Push to your `main` branch (or configured branch)
+- Manually trigger a deployment from the Railway dashboard
 
-### 5. Set Permissions
+## What Railway Does Automatically
 
-Ensure the following directories are writable (755 or 775):
-- `storage/`
-- `storage/framework/`
-- `storage/framework/cache/`
-- `storage/framework/sessions/`
-- `storage/framework/views/`
-- `storage/logs/`
-- `bootstrap/cache/`
+1. ✅ Detects Laravel application
+2. ✅ Installs PHP 8.2+ with required extensions
+3. ✅ Runs `composer install --optimize-autoloader --no-dev`
+4. ✅ Runs `npm install && npm run build`
+5. ✅ Runs migrations (`php artisan migrate --force`)
+6. ✅ Caches config, routes, and views
+7. ✅ Starts the application with `php artisan serve`
+8. ✅ Provides HTTPS automatically
+9. ✅ Auto-scales based on traffic (paid plans)
 
-### 6. Public Directory
+## Custom Configuration Files
 
-Most shared hosting expects your public files in `public_html` or `www`. You have two options:
+This repository includes:
 
-**Option A: Point document root to /public**
-- Configure your domain's document root to point to `/public` subdirectory
-- This is the recommended approach
+### `railway.json`
+Configures build and deployment commands for Railway.
 
-**Option B: Move public contents**
-- Move contents of `/public` to your web root
-- Update `index.php` to adjust paths accordingly
+### `Procfile`
+Defines the web process command.
 
 ## Deployment Workflow
 
-The deployment happens automatically when you:
+Every push to `main` triggers:
+1. Railway pulls latest code
+2. Installs dependencies
+3. Builds assets
+4. Runs migrations
+5. Caches configuration
+6. Restarts the application
+7. Health check verification
 
-1. Push code to the `main` branch
-2. Manually trigger the workflow from GitHub Actions tab
+## Monitoring & Logs
 
-### What the Workflow Does:
+### View Logs
+1. Go to your Railway project
+2. Click on your service
+3. Click **Deployments** → Select deployment → **View Logs**
 
-1. ✅ Checks out your code
-2. ✅ Sets up PHP 8.2 with required extensions
-3. ✅ Sets up Node.js 20
-4. ✅ Installs Composer dependencies (production only)
-5. ✅ Installs NPM dependencies
-6. ✅ Builds frontend assets (Vite)
-7. ✅ Creates deployment package (excludes dev files)
-8. ✅ Uploads to your FTP server
+### Metrics
+Railway provides:
+- CPU usage
+- Memory usage
+- Network traffic
+- Request metrics (paid plans)
 
-### Files Excluded from Deployment:
+## Custom Domain
 
-- `.git/` and `.github/`
-- `node_modules/`
-- `tests/`
-- Development configuration files
-- `.env` (you must create this manually on server)
+### Add Your Domain
+1. Go to your service → **Settings**
+2. Scroll to **Domains**
+3. Click **+ Custom Domain**
+4. Enter your domain (e.g., `inventory.yourdomain.com`)
+5. Add the CNAME record to your DNS provider as instructed
+6. Update `APP_URL` environment variable to match your domain
 
-## Manual Deployment
+## Database Management
 
-If you need to deploy manually:
-
-1. Build your assets locally:
-   ```bash
-   npm install
-   npm run build
-   composer install --no-dev --optimize-autoloader
-   ```
-
-2. Upload files via FTP client (FileZilla, etc.)
-3. Exclude: `.git`, `node_modules`, `tests`, `.env`
-
-## Troubleshooting
-
-### White Screen / 500 Error
-- Check `.env` file exists and is configured correctly
-- Verify `APP_KEY` is set
-- Check file permissions on `storage/` and `bootstrap/cache/`
-- Enable `APP_DEBUG=true` temporarily to see errors
-
-### Assets Not Loading
-- Ensure `APP_URL` in `.env` matches your domain
-- Check that assets were built (`npm run build`)
-- Verify `public/build/` directory exists
-
-### Database Connection Error
-- Verify database credentials in `.env`
-- Check if database exists
-- Confirm database user has proper permissions
-
-### FTP Deployment Fails
-- Verify all GitHub secrets are set correctly
-- Check FTP credentials work with an FTP client
-- Ensure `FTP_SERVER_DIR` ends with `/`
-
-## Post-Deployment Tasks
-
-After each deployment, you may need to:
-
-1. Clear cache (if you have SSH access):
-   ```bash
-   php artisan config:cache
-   php artisan route:cache
-   php artisan view:cache
-   ```
-
-2. Run new migrations (if any):
+### Run Migrations Manually
+1. Go to your service → **Settings**
+2. Scroll to **Deploy**
+3. Add a one-time command:
    ```bash
    php artisan migrate --force
    ```
 
-## Security Recommendations
+### Seed Database
+```bash
+php artisan db:seed --force
+```
 
-1. ✅ Set `APP_DEBUG=false` in production
-2. ✅ Use strong `APP_KEY`
-3. ✅ Never commit `.env` to Git
-4. ✅ Use HTTPS for your domain
-5. ✅ Keep dependencies updated
-6. ✅ Restrict database user permissions
-7. ✅ Use strong FTP/database passwords
+### Access Database
+Railway provides a direct connection string in the **Connect** tab of your database service.
 
-## Support
+## Troubleshooting
 
-For issues with:
-- **GitHub Actions**: Check the Actions tab in your repository
-- **Laravel**: Visit [Laravel Documentation](https://laravel.com/docs)
-- **Hosting**: Contact your hosting provider's support
+### Application Error / 500
+1. Check logs in Railway dashboard
+2. Verify `APP_KEY` is set
+3. Ensure database is connected
+4. Check environment variables
+
+### Assets Not Loading
+1. Verify `APP_URL` matches your Railway domain
+2. Check build logs to ensure `npm run build` succeeded
+3. Verify `public/build/` directory exists in deployment
+
+### Database Connection Error
+1. Verify database service is running
+2. Check `DATABASE_URL` or individual DB variables are set
+3. Ensure database type matches `DB_CONNECTION`
+
+### Build Fails
+1. Check build logs for specific errors
+2. Verify `composer.json` and `package.json` are valid
+3. Ensure PHP version compatibility
+
+### Migration Fails
+1. Check if database is accessible
+2. Verify migration files are valid
+3. Check logs for specific SQL errors
+
+## Rollback Deployment
+
+1. Go to **Deployments** tab
+2. Find the previous successful deployment
+3. Click **⋮** → **Redeploy**
+
+## Environment-Specific Settings
+
+### Production (Railway)
+```env
+APP_ENV=production
+APP_DEBUG=false
+LOG_CHANNEL=stack
+LOG_LEVEL=error
+SESSION_DRIVER=database
+QUEUE_CONNECTION=database
+```
+
+### Development (Local)
+```env
+APP_ENV=local
+APP_DEBUG=true
+LOG_CHANNEL=single
+LOG_LEVEL=debug
+```
+
+## Cost Optimization
+
+Railway free tier includes:
+- $5 credit per month
+- 500 hours of execution time
+- 1GB RAM
+- 1GB storage
+
+**Tips:**
+- Use sleep mode for development projects
+- Monitor usage in Railway dashboard
+- Optimize database queries
+- Use caching effectively
+
+## Security Best Practices
+
+1. ✅ Never commit `.env` to Git
+2. ✅ Set `APP_DEBUG=false` in production
+3. ✅ Use strong `APP_KEY`
+4. ✅ Enable HTTPS (automatic on Railway)
+5. ✅ Restrict database access to Railway network
+6. ✅ Keep dependencies updated
+7. ✅ Use Railway's environment variables for secrets
+8. ✅ Enable Railway's built-in DDoS protection
+
+## CI/CD with GitHub Actions (Optional)
+
+While Railway handles deployment automatically, you can add GitHub Actions for testing:
+
+```yaml
+name: Tests
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+      - run: composer install
+      - run: php artisan test
+```
+
+## Support & Resources
+
+- **Railway Docs**: [docs.railway.app](https://docs.railway.app)
+- **Laravel Docs**: [laravel.com/docs](https://laravel.com/docs)
+- **Railway Discord**: [discord.gg/railway](https://discord.gg/railway)
+- **Railway Status**: [status.railway.app](https://status.railway.app)
